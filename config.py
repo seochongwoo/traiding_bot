@@ -88,3 +88,21 @@ INITIAL_CAPITAL = 20_000_000          # 초기 가상 원금 (2,000만원)
 MAX_POSITION_SLOTS = 5                # 최대 동시 보유 종목 수 (5종목)
 SLOT_BUDGET = INITIAL_CAPITAL // MAX_POSITION_SLOTS  # 종목당 1회 최대 매수 한도 (400만원)
 FEE_TAX_RATE = 0.002                  # 매도 시 수수료+제세금율 (약 0.20%)
+
+# 병렬 실험(Shadow Trading) 설정 — 추가 API 호출 없이 동일 뉴스/지표 결과를 독립 가상계좌에 동시 기록
+# Active_Positions는 기존 BASE(양지수, A>=7, B>=6) 그대로 유지
+SHADOW_SHEET_NAME = "Shadow_Positions"
+SHADOW_STRATEGIES = [
+    {
+        "id": "MOM6",
+        "label": "양지수+트랙A>=6+트랙B>=6",
+        "momentum_score_min": 6,
+        "use_track_b": True,
+    },
+    {
+        "id": "MOM6_NO_B",
+        "label": "양지수+트랙A>=6(트랙B제외)",
+        "momentum_score_min": 6,
+        "use_track_b": False,
+    },
+]

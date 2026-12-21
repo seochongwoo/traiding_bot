@@ -56,6 +56,15 @@ def open_worksheet(tab_name: str):
                     "시그널가", "진입트랙", "최종점검시각", "비고",
                     "매수수량", "매수금액", "실현손익(원)", "계좌잔고(원)"
                 ]
+            elif tab_name == "Shadow_Positions":
+                headers = [
+                    "진입일자", "종목코드", "종목명", "매수가", "목표가", 
+                    "손절가", "상태", "청산일자", "청산가", "청산사유", 
+                    "수익률(%)", "최고가도달", "최고가도달률(%)",
+                    "시그널가", "진입트랙", "최종점검시각", "비고",
+                    "매수수량", "매수금액", "실현손익(원)", "계좌잔고(원)",
+                    "전략ID"
+                ]
             else:
                 headers = []
                 
@@ -232,7 +241,7 @@ def fetch_all_positions(sheet) -> list:
         if len(all_rows) <= 1:
             return positions
         for idx, row in enumerate(all_rows[1:], start=2):
-            while len(row) < 21:
+            while len(row) < 22:
                 row.append("")
             positions.append({
                 "row_num": idx,
@@ -257,6 +266,7 @@ def fetch_all_positions(sheet) -> list:
                 "invest_amount": _safe_float(row[18], 0.0),
                 "pnl_krw": _safe_float(row[19], None),
                 "account_balance": _safe_float(row[20], None),
+                "strategy_id": row[21].strip(),
             })
         return positions
     except Exception as e:
@@ -324,17 +334,18 @@ def add_active_position(
     qty: int = 0,
     invest_amount: float = 0.0,
     account_balance: float = None,
+    strategy_id: str = "",
 ) -> bool:
     """
-    새로 진입/대기하는 종목 정보를 Active_Positions 탭에 행으로 추가합니다 (21개 컬럼).
+    새로 진입/대기하는 종목 정보를 Active_Positions(21컬럼) 또는 Shadow_Positions(22컬럼) 탭에 행으로 추가합니다.
     """
     if not sheet:
         return False
     try:
-        # 21개 컬럼 매핑:
+        # 21(+1)개 컬럼 매핑:
         # 1:진입일자 | 2:종목코드 | 3:종목명 | 4:매수가 | 5:목표가 | 6:손절가 | 7:상태 | 8:청산일자 | 9:청산가 | 10:청산사유
         # 11:수익률(%) | 12:최고가도달 | 13:최고가도달률(%) | 14:시그널가 | 15:진입트랙 | 16:최종점검시각 | 17:비고
-        # 18:매수수량 | 19:매수금액 | 20:실현손익(원) | 21:계좌잔고(원)
+        # 18:매수수량 | 19:매수금액 | 20:실현손익(원) | 21:계좌잔고(원) | (22:전략ID)
         hp = buy_price if status == "보유중" else 0.0
         row = [
             date_str,
@@ -359,6 +370,8 @@ def add_active_position(
             "",
             round(account_balance) if account_balance is not None else "",
         ]
+        if strategy_id:
+            row.append(strategy_id)
         sheet.append_row(row)
         return True
     except Exception as e:
