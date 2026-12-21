@@ -46,17 +46,27 @@ def evaluate_entry(
     current_price=None,
     open_price=None,
     is_session=True,
+    momentum_score_min=None,
+    use_track_b=True,
 ):
     """
     진입 트랙을 판정합니다.
     - 정규장(is_session=True) 트랙 B 진입 시에는 당일 양봉 반등(current_price > open_price)을 즉시 요구합니다.
     - 장외 시간(is_session=False) 트랙 B 시그널은 직전 거래일이 음봉이었더라도 '진입대기' 등록을 허용하고,
       익일 오전 정규장(Phase 0)에서 시초가 대비 양봉 반등 여부를 검증합니다.
+    - momentum_score_min / use_track_b 인자로 병렬 실험(Shadow) 전략 변형을 지원합니다.
     반환: (track, reasons)  track은 "A"(모멘텀) / "B"(역발상) / None
     """
+    if momentum_score_min is None:
+        momentum_score_min = C.MOMENTUM_SCORE_MIN
+
     if article_type != "catalyst":
         return None, ["시황/무관 기사"]
-    min_required_score = min(C.MOMENTUM_SCORE_MIN, C.CONTRARIAN_SCORE_MIN)
+    min_required_score = (
+        min(momentum_score_min, C.CONTRARIAN_SCORE_MIN)
+        if use_track_b
+        else momentum_score_min
+    )
     if score < min_required_score:
         return None, [f"점수 미달({score}<{min_required_score})"]
     if rsi is None or disparity is None:
@@ -64,7 +74,7 @@ def evaluate_entry(
 
     # 트랙 A: 강한 호재 + 과열 아님 + 상승 추세 + 시장 우호
     a_fail = []
-    if score < C.MOMENTUM_SCORE_MIN:
+    if score < momentum_score_min:
         a_fail.append(f"모멘텀 점수 미달({score})")
     if rsi > C.MOMENTUM_RSI_MAX:
         a_fail.append(f"RSI 과열({rsi:.1f})")
@@ -78,7 +88,7 @@ def evaluate_entry(
         return "A", []
 
     # 트랙 B: 과매도 구간의 강한 호재 + (정규장일 경우) 당일 양봉 반등 확인 필수
-    if rsi <= C.CONTRARIAN_RSI_MAX and score >= C.CONTRARIAN_SCORE_MIN:
+    if use_track_b and rsi <= C.CONTRARIAN_RSI_MAX and score >= C.CONTRARIAN_SCORE_MIN:
         if is_session and current_price is not None and open_price is not None and open_price > 0:
             if current_price <= open_price:
                 return None, a_fail + ["트랙B 음봉 하락중(양봉 반등 미확인)"]

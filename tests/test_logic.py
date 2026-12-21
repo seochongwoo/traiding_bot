@@ -240,6 +240,34 @@ class TestStrategyLogic(unittest.TestCase):
         qty_full, _ = compute_order_qty(200_000, 5_000_000, active_slots=5)
         self.assertEqual(qty_full, 0)
 
+    def test_shadow_strategy_variants(self):
+        # 1) MOM6: 양지수 상승장 + Score=6 -> BASE(>=7)는 차단, MOM6(>=6)는 트랙 A 승인
+        t_base, _ = evaluate_entry(
+            score=6, article_type="catalyst", rsi=45.0, disparity=99.0,
+            macd_dead_cross=False, market_ok=True
+        )
+        t_mom6, r_mom6 = evaluate_entry(
+            score=6, article_type="catalyst", rsi=45.0, disparity=99.0,
+            macd_dead_cross=False, market_ok=True, momentum_score_min=6
+        )
+        self.assertIsNone(t_base)
+        self.assertEqual(t_mom6, "A")
+        self.assertEqual(r_mom6, [])
+
+        # 2) MOM6_NO_B: 과매도 하락장 + Score=6 -> use_track_b=True는 B 승인, use_track_b=False는 차단
+        t_with_b, _ = evaluate_entry(
+            score=6, article_type="catalyst", rsi=30.0, disparity=90.0,
+            macd_dead_cross=True, market_ok=False, current_price=200000, open_price=195000,
+            momentum_score_min=6, use_track_b=True
+        )
+        t_no_b, _ = evaluate_entry(
+            score=6, article_type="catalyst", rsi=30.0, disparity=90.0,
+            macd_dead_cross=True, market_ok=False, current_price=200000, open_price=195000,
+            momentum_score_min=6, use_track_b=False
+        )
+        self.assertEqual(t_with_b, "B")
+        self.assertIsNone(t_no_b)
+
 
 if __name__ == "__main__":
     unittest.main()
