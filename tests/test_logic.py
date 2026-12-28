@@ -6,7 +6,7 @@ import os
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
 from strategy import (
-    is_session_time, is_pending_fill_window, evaluate_entry, compute_tp_sl,
+    is_session_time, is_pending_fill_window, has_today_trading_bar, evaluate_entry, compute_tp_sl,
     gap_check, resolve_exit, in_cooldown, compute_portfolio_state,
     compute_order_qty, compute_realized_pnl, KST
 )
@@ -267,6 +267,32 @@ class TestStrategyLogic(unittest.TestCase):
         )
         self.assertEqual(t_with_b, "B")
         self.assertIsNone(t_no_b)
+
+        # 3) MOM6_RSI55: 양지수 상승장 + Score=6 + RSI=58 -> MOM6_NO_B는 승인, MOM6_RSI55(<=55)는 차단
+        t_rsi65, _ = evaluate_entry(
+            score=6, article_type="catalyst", rsi=58.0, disparity=105.0,
+            macd_dead_cross=False, market_ok=True,
+            momentum_score_min=6, use_track_b=False, momentum_rsi_max=65
+        )
+        t_rsi55, _ = evaluate_entry(
+            score=6, article_type="catalyst", rsi=58.0, disparity=105.0,
+            macd_dead_cross=False, market_ok=True,
+            momentum_score_min=6, use_track_b=False, momentum_rsi_max=55
+        )
+        self.assertEqual(t_rsi65, "A")
+        self.assertIsNone(t_rsi55)
+
+    def test_holiday_guard_has_today_trading_bar(self):
+        # 2026-12-25(크리스마스 휴장일)에 마지막 거래 봉이 2026-12-24이면 False
+        xmas = datetime(2026, 12, 25, 12, 1, tzinfo=KST)
+        prev_bar = datetime(2026, 12, 24, 15, 30, tzinfo=KST)
+        self.assertFalse(has_today_trading_bar(prev_bar, xmas))
+        self.assertFalse(has_today_trading_bar(None, xmas))
+
+        # 2026-12-28(정상 거래일)에 당일 봉이 있으면 True
+        mon = datetime(2026, 12, 28, 10, 5, tzinfo=KST)
+        today_bar = datetime(2026, 12, 28, 10, 4, tzinfo=KST)
+        self.assertTrue(has_today_trading_bar(today_bar, mon))
 
 
 if __name__ == "__main__":
