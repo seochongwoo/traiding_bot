@@ -205,6 +205,37 @@ def get_today_open(keyword: str):
         print(f"Warning: Failed to fetch today open for {keyword}: {e}")
         return None
 
+
+def is_krx_open_today(reference_keyword: str = "삼성전자", now_dt=None) -> bool:
+    """
+    기준 종목(기본: 삼성전자)의 최근 거래 봉 날짜가 오늘(KST)과 일치하는지 확인하여
+    KRX 공휴일(크리스마스, 설/추석, 신정, 대체공휴일 등)을 자동 판별합니다.
+    조회 실패 시에는 안전을 위해 False(보수적 장외 처리)를 반환합니다.
+    """
+    from datetime import datetime, timedelta, timezone
+    from strategy import has_today_trading_bar, KST
+
+    if now_dt is None:
+        now_dt = datetime.now(timezone.utc).astimezone(KST)
+    ticker = TICKER_MAP.get(reference_keyword, "005930.KS")
+    try:
+        t = yf.Ticker(ticker)
+        # 1) 장중 1분봉 확인 (개장 직후에도 가장 정확)
+        df_1m = t.history(period="1d", interval="1m")
+        if not df_1m.empty:
+            last_dt = df_1m.index[-1].to_pydatetime()
+            if has_today_trading_bar(last_dt, now_dt):
+                return True
+        # 2) 일봉 폴백 확인
+        df_d = t.history(period="5d")
+        if not df_d.empty:
+            last_dt = df_d.index[-1].to_pydatetime()
+            return has_today_trading_bar(last_dt, now_dt)
+        return False
+    except Exception as e:
+        print(f"Warning: Failed to verify KRX holiday status via {ticker}: {e}. Assuming closed (False).")
+        return False
+
 if __name__ == "__main__":
     # 로컬 독립형 모듈 테스트
     print("Testing chart indicators...")

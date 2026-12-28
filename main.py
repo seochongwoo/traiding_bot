@@ -31,7 +31,7 @@ from db import (
 )
 from analyzer import analyze_news_sentiment
 from notifier import send_discord_signal, send_discord_sell_alert
-from chart import get_stock_indicators, check_market_trend, get_intraday_bars, get_today_open
+from chart import get_stock_indicators, check_market_trend, get_intraday_bars, get_today_open, is_krx_open_today
 from strategy import (
     now_kst, is_session_time, is_pending_fill_window, evaluate_entry, compute_tp_sl,
     gap_check, resolve_exit, in_cooldown, compute_portfolio_state, compute_order_qty,
@@ -343,9 +343,20 @@ def run_trading_bot():
     current_kst_str = current_kst.strftime("%Y-%m-%d %H:%M:%S")
     deadline_str = f"{PENDING_FILL_DEADLINE_HHMM[0]:02d}:{PENDING_FILL_DEADLINE_HHMM[1]:02d}"
 
+    # 평일 정규장 시간이더라도 KRX 공휴일(크리스마스, 설/추석, 신정, 대체공휴일 등)이면 장외 모드로 전환
+    holiday_closed = False
+    if is_session:
+        if not is_krx_open_today(now_dt=current_kst):
+            is_session = False
+            in_fill_window = False
+            holiday_closed = True
+
     print("==================================================")
     print(f"Starting Serverless AI Trading Bot at {current_kst_str} KST")
-    print(f"Session Status: {'정규장 운영시간' if is_session else '장외 시간 (신규 진입은 진입대기로 전환)'}")
+    if holiday_closed:
+        print("Session Status: KRX 휴장일 감지 (당일 거래 봉 없음) -> 장외 모드로 전환 (신규 진입은 진입대기)")
+    else:
+        print(f"Session Status: {'정규장 운영시간' if is_session else '장외 시간 (신규 진입은 진입대기로 전환)'}")
     print(f"Parallel Shadow Strategies: {[s['id'] for s in SHADOW_STRATEGIES]}")
     if DRY_RUN:
         print("⚡ [DRY RUN MODE] 시트 및 디스코드 쓰기를 건너뜁니다.")
@@ -633,6 +644,7 @@ def run_trading_bot():
                     current_price=current_price, open_price=open_price, is_session=is_session,
                     momentum_score_min=cfg["momentum_score_min"],
                     use_track_b=cfg["use_track_b"],
+                    momentum_rsi_max=cfg.get("momentum_rsi_max"),
                 )
                 if in_cooldown(s_positions, symbol, current_kst):
                     s_reasons.append("이미 보유/대기/쿨다운")

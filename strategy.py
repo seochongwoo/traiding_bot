@@ -36,6 +36,21 @@ def is_pending_fill_window(dt: datetime) -> bool:
     return dt <= deadline_t
 
 
+def has_today_trading_bar(last_bar_date, now: datetime) -> bool:
+    """
+    거래소 휴장일(크리스마스, 설/추석, 신정, 대체공휴일 등) 착시 체결을 막기 위해
+    yfinance 기준 마지막 거래 봉 날짜(last_bar_date)가 오늘(KST)과 일치하는지 확인합니다.
+    """
+    if last_bar_date is None:
+        return False
+    now_k = now.astimezone(KST) if now.tzinfo else now.replace(tzinfo=KST)
+    if isinstance(last_bar_date, datetime):
+        bar_d = (last_bar_date.astimezone(KST) if last_bar_date.tzinfo else last_bar_date.replace(tzinfo=KST)).date()
+    else:
+        bar_d = last_bar_date
+    return bar_d == now_k.date()
+
+
 def evaluate_entry(
     score,
     article_type,
@@ -48,17 +63,20 @@ def evaluate_entry(
     is_session=True,
     momentum_score_min=None,
     use_track_b=True,
+    momentum_rsi_max=None,
 ):
     """
     진입 트랙을 판정합니다.
     - 정규장(is_session=True) 트랙 B 진입 시에는 당일 양봉 반등(current_price > open_price)을 즉시 요구합니다.
     - 장외 시간(is_session=False) 트랙 B 시그널은 직전 거래일이 음봉이었더라도 '진입대기' 등록을 허용하고,
       익일 오전 정규장(Phase 0)에서 시초가 대비 양봉 반등 여부를 검증합니다.
-    - momentum_score_min / use_track_b 인자로 병렬 실험(Shadow) 전략 변형을 지원합니다.
+    - momentum_score_min / use_track_b / momentum_rsi_max 인자로 병렬 실험(Shadow) 전략 변형을 지원합니다.
     반환: (track, reasons)  track은 "A"(모멘텀) / "B"(역발상) / None
     """
     if momentum_score_min is None:
         momentum_score_min = C.MOMENTUM_SCORE_MIN
+    if momentum_rsi_max is None:
+        momentum_rsi_max = C.MOMENTUM_RSI_MAX
 
     if article_type != "catalyst":
         return None, ["시황/무관 기사"]
@@ -76,7 +94,7 @@ def evaluate_entry(
     a_fail = []
     if score < momentum_score_min:
         a_fail.append(f"모멘텀 점수 미달({score})")
-    if rsi > C.MOMENTUM_RSI_MAX:
+    if rsi > momentum_rsi_max:
         a_fail.append(f"RSI 과열({rsi:.1f})")
     if disparity >= C.MOMENTUM_DISPARITY_MAX:
         a_fail.append(f"이격도 과열({disparity:.1f}%)")

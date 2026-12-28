@@ -114,4 +114,11 @@ SHADOW_STRATEGIES = [
         "momentum_score_min": 6,
         "use_track_b": False,
     },
+    {
+        "id": "MOM6_RSI55",
+        "label": "양지수+트랙A>=6+RSI<=55(트랙B제외)",
+        "momentum_score_min": 6,
+        "use_track_b": False,
+        "momentum_rsi_max": 55,
+    },
 ]
