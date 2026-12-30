@@ -19,6 +19,7 @@ def send_discord_signal(
     invest_amount: float = 0.0,
     available_cash: float = None,
     total_equity: float = None,
+    price_label: str = "체결가",
 ) -> bool:
     """
     DISCORD_WEBHOOK_GENERAL 채널로 주가 뉴스 분석 시그널 및 매수 진입 카드를 발송합니다.
@@ -37,7 +38,7 @@ def send_discord_signal(
     keywords_str = ", ".join(keywords) if isinstance(keywords, list) else str(keywords)
 
     price_info_lines = [
-        f"💵 **체결가**: `{buy_price:,.0f}원`",
+        f"💵 **{price_label}**: `{buy_price:,.0f}원`",
         f"🎯 **목표가(상한)**: `{target_price:,.0f}원`",
         f"🛡️ **손절가(하한)**: `{stop_loss:,.0f}원`",
     ]

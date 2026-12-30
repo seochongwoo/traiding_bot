@@ -1,7 +1,7 @@
 import time
 import google.generativeai as genai
 import json
-from config import GEMINI_API_KEY
+from config import GEMINI_API_KEY, GEMINI_TIMEOUT_SEC
 
 def analyze_news_sentiment(keyword: str, title: str, content: str) -> dict:
     """
@@ -55,7 +55,11 @@ def analyze_news_sentiment(keyword: str, title: str, content: str) -> dict:
     
     for attempt in range(retries):
         try:
-            response = model.generate_content(prompt)
+            # 라이브러리 기본 대기 시간은 600초라, 응답이 없으면 실행 전체가 멈춥니다.
+            # 내부 자동 재시도도 끄고 아래 백오프로만 재시도합니다.
+            response = model.generate_content(
+                prompt, request_options={"timeout": GEMINI_TIMEOUT_SEC, "retry": None}
+            )
             text = response.text.strip()
             
             # Markdown 코드 블록 제거 처리
@@ -118,7 +122,8 @@ def analyze_news_sentiment(keyword: str, title: str, content: str) -> dict:
                     "article_type": "irrelevant",
                     "score": 0,
                     "summary": f"AI 분석 중 오류 발생: {err_str[:50]}...",
-                    "keywords": []
+                    "keywords": [],
+                    "failed": True
                 }
 
 if __name__ == "__main__":

@@ -1,6 +1,8 @@
 import yfinance as yf
 import pandas as pd
 from config import TICKER_MAP
+from market_calendar import get_krx_day
+from strategy import KST, build_bars, now_kst
 
 def get_stock_indicators(keyword: str):
     """
@@ -148,93 +150,34 @@ def check_market_trend():
             
     return results.get("KOSPI", False), results.get("NASDAQ", False)
 
-def get_intraday_bars(keyword: str, since_dt=None):
+def get_intraday_bars(keyword: str, now_dt=None) -> list:
     """
-    해당 종목의 최근 5분봉 데이터를 조회하여 (open, high, low, close) 튜플 리스트를 시간순으로 반환합니다.
-    since_dt가 전달되면 그 시각 이후의 봉만 필터링합니다.
+    최근 5일의 5분봉에 일별 종가 봉을 더해 시간순 Bar 목록으로 반환합니다.
+    어느 봉까지 확인했는지는 호출하는 쪽(strategy.bars_to_check)에서 걸러냅니다.
     """
     if keyword not in TICKER_MAP:
         return []
-    ticker = TICKER_MAP[keyword]
+    if now_dt is None:
+        now_dt = now_kst()
     try:
-        df = yf.Ticker(ticker).history(period="5d", interval="5m")
+        t = yf.Ticker(TICKER_MAP[keyword])
+        df = t.history(period="5d", interval="5m")
         if df.empty:
             return []
         df = df.dropna(subset=['Open', 'High', 'Low', 'Close'])
-        if since_dt is not None:
-            # since_dt tz 처리
-            if since_dt.tzinfo is None:
-                # KST 가정
-                import datetime as dt_mod
-                kst = dt_mod.timezone(dt_mod.timedelta(hours=9))
-                since_dt = since_dt.replace(tzinfo=kst)
-            df = df[df.index > since_dt]
-        bars = []
-        for _, row in df.iterrows():
-            bars.append((float(row['Open']), float(row['High']), float(row['Low']), float(row['Close'])))
-        return bars
+        rows = [
+            (idx.to_pydatetime().astimezone(KST), float(r['Open']), float(r['High']), float(r['Low']), float(r['Close']))
+            for idx, r in df.iterrows()
+        ]
+        # 배당락으로 과거 종가가 낮춰지지 않도록 수정주가를 쓰지 않습니다.
+        daily = t.history(period="10d", auto_adjust=False).dropna(subset=['Close'])
+        closes = {idx.date(): float(c) for idx, c in daily['Close'].items()}
+        close_times = {d: get_krx_day(d).close_dt for d in {row[0].date() for row in rows}}
+        return build_bars(rows, closes, close_times, now_dt)
     except Exception as e:
         print(f"Warning: Failed to fetch intraday bars for {keyword}: {e}")
         return []
 
-def get_today_open(keyword: str):
-    """
-    해당 종목의 오늘 정규장 시초가(Open)를 조회합니다. 없으면 None 반환.
-    """
-    if keyword not in TICKER_MAP:
-        return None
-    ticker = TICKER_MAP[keyword]
-    try:
-        t = yf.Ticker(ticker)
-        # fast_info open이 있을 경우
-        try:
-            op = getattr(t.fast_info, 'open', None)
-            if op and op > 0:
-                return float(op)
-        except Exception:
-            pass
-        # 1일봉에서 Open 조회
-        df = t.history(period="1d", interval="1m")
-        if not df.empty:
-            return float(df['Open'].iloc[0])
-        df_d = t.history(period="5d")
-        if not df_d.empty:
-            return float(df_d['Open'].iloc[-1])
-        return None
-    except Exception as e:
-        print(f"Warning: Failed to fetch today open for {keyword}: {e}")
-        return None
-
-
-def is_krx_open_today(reference_keyword: str = "삼성전자", now_dt=None) -> bool:
-    """
-    기준 종목(기본: 삼성전자)의 최근 거래 봉 날짜가 오늘(KST)과 일치하는지 확인하여
-    KRX 공휴일(크리스마스, 설/추석, 신정, 대체공휴일 등)을 자동 판별합니다.
-    조회 실패 시에는 안전을 위해 False(보수적 장외 처리)를 반환합니다.
-    """
-    from datetime import datetime, timedelta, timezone
-    from strategy import has_today_trading_bar, KST
-
-    if now_dt is None:
-        now_dt = datetime.now(timezone.utc).astimezone(KST)
-    ticker = TICKER_MAP.get(reference_keyword, "005930.KS")
-    try:
-        t = yf.Ticker(ticker)
-        # 1) 장중 1분봉 확인 (개장 직후에도 가장 정확)
-        df_1m = t.history(period="1d", interval="1m")
-        if not df_1m.empty:
-            last_dt = df_1m.index[-1].to_pydatetime()
-            if has_today_trading_bar(last_dt, now_dt):
-                return True
-        # 2) 일봉 폴백 확인
-        df_d = t.history(period="5d")
-        if not df_d.empty:
-            last_dt = df_d.index[-1].to_pydatetime()
-            return has_today_trading_bar(last_dt, now_dt)
-        return False
-    except Exception as e:
-        print(f"Warning: Failed to verify KRX holiday status via {ticker}: {e}. Assuming closed (False).")
-        return False
 
 if __name__ == "__main__":
     # 로컬 독립형 모듈 테스트

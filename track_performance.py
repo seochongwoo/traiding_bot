@@ -167,7 +167,7 @@ def run_performance_tracking():
                 if is_time_match:
                     if pos["status"] == "보유중":
                         matched_status = "진행중"
-                    elif pos["status"] == "진입대기":
+                    elif pos["status"] in ("진입대기", "체결대기"):
                         matched_status = "대기중"
                     elif pos["status"] == "진입취소":
                         matched_status = "진입취소"

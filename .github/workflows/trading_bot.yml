@@ -32,10 +32,11 @@ jobs:
           pip install -r requirements.txt
 
       - name: Run Unit Tests
-        run: python tests/test_logic.py
+        run: python -m unittest discover -s tests
 
       - name: Run Bot Script
         env:
+          PYTHONUNBUFFERED: "1"  # 중간에 취소돼도 어디서 멈췄는지 로그에 남도록
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
           DISCORD_WEBHOOK_GENERAL: ${{ secrets.DISCORD_WEBHOOK_GENERAL }}
