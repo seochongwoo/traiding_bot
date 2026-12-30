@@ -307,18 +307,6 @@ def liquidate_position(
         update_dict[21] = round(account_balance)
     return batch_update_position(sheet, row_num, update_dict)
 
-def update_position_highest(sheet, row_num: int, highest_price: float, highest_rate: float, last_checked: str = "") -> bool:
-    """
-    최고가 및 최고가도달률을 업데이트합니다.
-    """
-    update_data = {
-        12: round(highest_price),
-        13: round(highest_rate, 2)
-    }
-    if last_checked:
-        update_data[16] = last_checked
-    return batch_update_position(sheet, row_num, update_data)
-
 def add_active_position(
     sheet,
     date_str: str,

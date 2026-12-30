@@ -3,9 +3,26 @@
 main.py에서 호출하며 tests/test_logic.py에서 단위 테스트합니다.
 """
 from datetime import datetime, timedelta, timezone
+from typing import NamedTuple
+
 import config as C
 
 KST = timezone(timedelta(hours=9))
+
+
+# 포지션 상태: 진입대기(장외 시그널) -> 체결대기(주문 접수) -> 보유중 -> 청산완료 / 진입취소
+PENDING = "진입대기"
+ORDERED = "체결대기"
+HOLDING = "보유중"
+
+
+class Bar(NamedTuple):
+    start: datetime
+    open: float
+    high: float
+    low: float
+    close: float
+    settled: bool  # False면 아직 진행 중이거나 덜 들어온 봉이라 고가/저가가 바뀔 수 있음
 
 
 def now_kst() -> datetime:
@@ -34,6 +51,48 @@ def is_pending_fill_window(dt: datetime) -> bool:
         microsecond=0
     )
     return dt <= deadline_t
+
+
+def build_bars(intraday_rows, daily_closes, close_times, now: datetime) -> list:
+    """
+    5분봉과 일봉 종가를 시간순 Bar 목록으로 합칩니다.
+    - intraday_rows: (시작시각, 시가, 고가, 저가, 종가) 목록
+    - daily_closes / close_times: 날짜별 종가 / 폐장 시각
+    야후 5분봉은 매일 14:55 봉에서 끊기므로, 폐장 시각에 종가 봉을 하나 붙여 마감 동시호가를 반영합니다.
+    """
+    settle = timedelta(minutes=C.BAR_SETTLE_MIN)
+    bars = [
+        Bar(start, o, h, l, c, now >= start + timedelta(minutes=C.BAR_MINUTES) + settle)
+        for start, o, h, l, c in intraday_rows
+    ]
+    for day in {b.start.date() for b in bars}:
+        price, close_dt = daily_closes.get(day), close_times.get(day)
+        if price and close_dt and now >= close_dt + settle:
+            bars = [b for b in bars if b.start != close_dt]
+            bars.append(Bar(close_dt, price, price, price, price, True))
+    return sorted(bars, key=lambda b: b.start)
+
+
+def bars_to_check(bars, entry_dt, last_bar_dt) -> list:
+    """
+    진입 이후이면서 아직 확인하지 않은 확정 봉만 반환합니다.
+    last_bar_dt는 봇이 실행된 시각이 아니라 '마지막으로 확인한 봉의 시각'이어야
+    늦게 들어온 봉을 건너뛰지 않습니다.
+    """
+    return [
+        b for b in bars
+        if b.settled
+        and (entry_dt is None or b.start >= entry_dt)
+        and (last_bar_dt is None or b.start > last_bar_dt)
+    ]
+
+
+def find_fill_bar(bars, order_dt: datetime):
+    """주문 시각 이후 같은 날 처음 시작한 봉을 반환합니다. 아직 시세가 없으면 None."""
+    for b in bars:
+        if b.start >= order_dt:
+            return b if b.start.date() == order_dt.date() else None
+    return None
 
 
 def has_today_trading_bar(last_bar_date, now: datetime) -> bool:
@@ -145,24 +204,24 @@ def resolve_exit(buy_price, target, stop, highest, bars):
     - 시가가 목표가 이상으로 갭상승 → 시가 청산
     - 같은 봉에서 손절가·목표가 모두 터치 → 보수적으로 손절 우선
     - 봉 종료 후 최고 수익률이 트리거(+2.0%) 이상이면 다음 봉부터 손절가를 본절(+0.3%)로 상향
-    반환: dict(exit_price, reason or None, stop, highest)
+    반환: dict(exit_price, reason or None, stop, highest, bar_index)
     """
-    for o, h, l, c in bars:
+    for i, (o, h, l, c) in enumerate(bars):
         breakeven_armed = stop >= buy_price
         if o <= stop:
-            return {"exit_price": o, "reason": "본절" if breakeven_armed else "손절", "stop": stop, "highest": highest}
+            return {"exit_price": o, "reason": "본절" if breakeven_armed else "손절", "stop": stop, "highest": highest, "bar_index": i}
         if o >= target:
-            return {"exit_price": o, "reason": "익절", "stop": stop, "highest": max(highest, h)}
+            return {"exit_price": o, "reason": "익절", "stop": stop, "highest": max(highest, h), "bar_index": i}
         if l <= stop:
-            return {"exit_price": stop, "reason": "본절" if breakeven_armed else "손절", "stop": stop, "highest": max(highest, h)}
+            return {"exit_price": stop, "reason": "본절" if breakeven_armed else "손절", "stop": stop, "highest": max(highest, h), "bar_index": i}
         if h >= target:
-            return {"exit_price": target, "reason": "익절", "stop": stop, "highest": max(highest, h)}
+            return {"exit_price": target, "reason": "익절", "stop": stop, "highest": max(highest, h), "bar_index": i}
 
         highest = max(highest, h)
         if buy_price > 0 and (highest / buy_price - 1) * 100 >= C.BREAKEVEN_TRIGGER_PCT:
             stop = max(stop, round(buy_price * C.BREAKEVEN_STOP_MULT))
 
-    return {"exit_price": None, "reason": None, "stop": stop, "highest": highest}
+    return {"exit_price": None, "reason": None, "stop": stop, "highest": highest, "bar_index": None}
 
 
 def in_cooldown(positions, symbol, now: datetime) -> bool:
@@ -170,7 +229,7 @@ def in_cooldown(positions, symbol, now: datetime) -> bool:
     for p in positions:
         if p["symbol"] != symbol:
             continue
-        if p["status"] in ("보유중", "진입대기"):
+        if p["status"] in (HOLDING, PENDING, ORDERED):
             return True
         if p["status"] == "청산완료" and p.get("close_date"):
             try:
@@ -193,7 +252,7 @@ def compute_portfolio_state(positions: list, initial_capital: int = None) -> dic
     """
     Active_Positions 행 목록으로부터 가상 계좌(초기 원금 2,000만원) 상태를 계산합니다.
     - 매수수량(qty > 0)이 기록된 가상계좌 거래만 합산하므로, 과거 수량 미기재(레거시) 행은 잔고에 영향을 주지 않습니다.
-    - 장외 '진입대기' 주문 수(pending_slots)와 예상 예약 금액을 함께 집계하여 장외 대기주문 남발을 방지합니다.
+    - '진입대기'/'체결대기' 주문 수(pending_slots)와 예상 예약 금액을 함께 집계하여 장외 대기주문 남발을 방지합니다.
     """
     if initial_capital is None:
         initial_capital = C.INITIAL_CAPITAL
@@ -206,7 +265,7 @@ def compute_portfolio_state(positions: list, initial_capital: int = None) -> dic
 
     for p in positions:
         status = p.get("status", "")
-        if status == "진입대기":
+        if status in (PENDING, ORDERED):
             pending_slots += 1
             sig_price = float(p.get("signal_price") or p.get("buy_price") or 0.0)
             if sig_price > 0:

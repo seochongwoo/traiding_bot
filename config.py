@@ -67,6 +67,17 @@ DRY_RUN = os.getenv("DRY_RUN") == "1"
 # 정규장 시간 (KST) - 이 시간 밖의 시그널은 '진입대기'로 기록 후 다음 정규장에서 체결 판단
 MARKET_OPEN_HHMM = (9, 0)
 MARKET_ENTRY_CUTOFF_HHMM = (15, 20)
+MARKET_CLOSE_HHMM = (15, 30)           # 거래소 달력을 못 쓸 때만 사용하는 기본 폐장 시각
+ENTRY_CUTOFF_BEFORE_CLOSE_MIN = 10     # 폐장 이 시간 전부터는 장외로 취급
+NO_DATA_CLOSURE_MIN = 60               # 개장 후 이 시간이 지나도 당일 시세가 없으면 임시 휴장으로 간주
+
+# 시세 지연 대응 (야후 KRX 시세는 약 20분 늦음)
+BAR_MINUTES = 5
+BAR_SETTLE_MIN = 30                    # 봉이 끝나고 이 시간이 지나야 고가/저가가 확정된 것으로 봄
+
+# 실행 시간 관리 (GitHub Actions 제한 20분)
+GEMINI_TIMEOUT_SEC = 60                # 1회 요청 최대 대기 (라이브러리 기본값은 600초)
+ANALYSIS_BUDGET_SEC = 12 * 60          # 실행 시작 후 이 시간이 지나면 새 기사 분석을 멈추고 다음 실행으로 넘김
 PENDING_FILL_DEADLINE_HHMM = (11, 30)  # GitHub Actions 오전 큐 지연 대응 (09:00~11:30 체결 허용, 가격 갭 필터 병행)
 PENDING_MAX_AGE_HOURS = 96             # 주말 포함 대기주문 최대 보관 시간 (첫 정규장 마감 경과 시 만료)
 MIN_GAP_PCT = -1.0                     # 시그널가 대비 시초가 갭하락이 이 값 미만이면 진입취소 (칼날 잡기 방지)
